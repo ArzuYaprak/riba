@@ -1,31 +1,80 @@
-"""Firebase client for Firebase integration."""
+"""
+Firebase client for Firebase / Firestore integration.
+"""
+
 import logging
-import os
+from typing import Optional
+
+import firebase_admin
+from firebase_admin import credentials, firestore, auth
+
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 class FirebaseClient:
-    """Client for Firebase integration."""
+    """
+    Singleton-style Firebase client.
+    Responsible only for initializing Firebase Admin SDK
+    and providing Firestore and Auth clients.
+    """
 
-    def __init__(self):
-        """Initialize Firebase client."""
-        logger.info("Initializing Firebase client")
-        self.project_id = os.getenv("FIREBASE_PROJECT_ID")
-        self.api_key = os.getenv("FIREBASE_API_KEY")
-        self.client = None
+    _app: Optional[firebase_admin.App] = None
+    _firestore_client: Optional[firestore.Client] = None
 
-    def initialize(self):
-        """Initialize Firebase connection."""
-        logger.info("Initializing Firebase connection")
-        # Firebase initialization would go here
+    def initialize(self) -> None:
+        """
+        Initialize Firebase Admin SDK if not already initialized.
+        """
+        if FirebaseClient._app:
+            return
 
-    def authenticate_user(self, email: str, password: str) -> dict:
-        """Authenticate user with Firebase."""
-        logger.info(f"Authenticating user {email}")
-        return {"user_id": "uid", "token": "token"}
+        logger.info("Initializing Firebase Admin SDK")
+
+        # Uses GOOGLE_APPLICATION_CREDENTIALS from environment
+        cred = credentials.ApplicationDefault()
+        FirebaseClient._app = firebase_admin.initialize_app(
+            cred,
+            {
+                "projectId": settings.firebase_project_id,
+            },
+        )
+
+        FirebaseClient._firestore_client = firestore.client()
+
+        logger.info("Firebase initialized successfully")
+
+    @property
+    def db(self) -> firestore.Client:
+        """
+        Get Firestore client.
+        """
+        if not FirebaseClient._firestore_client:
+            self.initialize()
+        return FirebaseClient._firestore_client
 
     def verify_token(self, token: str) -> dict:
-        """Verify Firebase token."""
-        logger.info("Verifying token")
-        return {"user_id": "uid", "valid": True}
+        """
+        Verify Firebase ID token.
+        """
+        try:
+            decoded = auth.verify_id_token(token)
+            return decoded
+        except Exception as exc:
+            logger.warning(f"Token verification failed: {exc}")
+            raise
+
+    def create_user(self, email: str, password: str) -> dict:
+        """
+        Create a Firebase Auth user.
+        """
+        user = auth.create_user(email=email, password=password)
+        return {
+            "uid": user.uid,
+            "email": user.email,
+        }
+
+
+# Global instance used across the app
+firebase_client = FirebaseClient()
